@@ -17,6 +17,7 @@
 
     let items = [], byN = new Map(), sent = [], cursor = 0, runId = 0, zipName = '';
     let refs = [], assets = [], results = new Map(); // results: file name → bytes
+    let studioJob = ''; // AI Studio job whose prompts are loaded; finished images are sent back to it
     let phase = 'idle'; // idle | filling | armed | stopped (no more prompts; still collecting images)
     let looping = false, lastRender = '';
 
@@ -31,6 +32,7 @@
     const ui = {
         prompts: h('textarea', { placeholder: 'Mỗi dòng 1 prompt. Dòng thứ n → ảnh n.\n@tên trong prompt = gắn thành phần đó (vd @nyo)' }),
         txt: h('button', { className: 'small' }, 'Mở .txt'),
+        fromStudio: h('button', { className: 'small' }, 'Lấy từ Studio'),
         file: h('input', { type: 'file', accept: '.txt', hidden: true }),
         pickRefs: h('button', { className: 'small' }, 'Chọn từ dự án'),
         refs: h('div', { className: 'thumbs' }),
@@ -51,7 +53,7 @@
     const box = h('div', { className: 'box' },
         h('header', {}, h('b', {}, 'Flow Batch'), ui.summary, ui.min),
         h('div', { className: 'body' },
-            h('div', { className: 'title' }, 'Prompt', h('span', {}, ui.txt, ui.file)),
+            h('div', { className: 'title' }, 'Prompt', h('span', {}, ui.fromStudio, ' ', ui.txt, ui.file)),
             ui.prompts,
             h('div', { className: 'title' }, 'Ảnh tham chiếu (gắn vào mọi prompt, bấm để bỏ)', ui.pickRefs),
             ui.refs, ui.chooser,
@@ -74,8 +76,11 @@
 
     const setStatus = (msg) => (ui.status.textContent = msg);
     const FIELDS = ['prompts', 'model', 'aspect', 'count', 'start', 'zip'];
-    const save = () => chrome.storage.local.set({ flowBatch: Object.fromEntries(FIELDS.map((f) => [f, ui[f].value])) });
-    chrome.storage.local.get('flowBatch', ({ flowBatch: s = {} }) => FIELDS.forEach((f) => s[f] != null && (ui[f].value = s[f])));
+    const save = () => chrome.storage.local.set({ flowBatch: { ...Object.fromEntries(FIELDS.map((f) => [f, ui[f].value])), studioJob } });
+    chrome.storage.local.get('flowBatch', ({ flowBatch: s = {} }) => {
+        FIELDS.forEach((f) => s[f] != null && (ui[f].value = s[f]));
+        studioJob = s.studioJob || '';
+    });
     FIELDS.forEach((f) => ui[f].addEventListener('change', save));
 
     ui.min.onclick = () => box.classList.toggle('min');
@@ -90,6 +95,29 @@
     ui.run.onclick = start;
     ui.stop.onclick = () => stopSending('Đã dừng. Ảnh đang tạo vẫn được thu về.');
     ui.download.onclick = downloadZip;
+
+    // ── AI Studio (local server): load its prompts; finished images go straight back to it ──
+    const studio = (msg) => chrome.runtime.sendMessage({ action: 'studio', ...msg });
+    ui.fromStudio.onclick = async () => {
+        const r = await studio({ path: '/api/flow-prompts' });
+        if (!r.ok) return setStatus(r.error);
+        ui.prompts.value = r.data.prompts.join('\n');
+        ui.start.value = r.data.next;
+        ui.zip.value = r.data.job;
+        studioJob = r.data.job;
+        save();
+        setStatus(`Đã lấy ${r.data.prompts.length} prompt của "${r.data.topic}", bắt đầu từ #${r.data.next}. Ảnh xong sẽ tự gửi về Studio.`);
+    };
+    ui.prompts.addEventListener('input', () => (studioJob = '')); // hand-edited prompts no longer match the Studio job
+    async function sendToStudio(name, bytes, ext) {
+        const dataUrl = await new Promise((ok) => {
+            const r = new FileReader();
+            r.onload = () => ok(r.result);
+            r.readAsDataURL(new Blob([bytes], { type: `image/${ext === 'jpg' ? 'jpeg' : ext}` }));
+        });
+        const r = await studio({ method: 'POST', path: `/api/jobs/${encodeURIComponent(studioJob)}/images/${name}`, dataUrl });
+        if (!r.ok) throw new Error('Studio: ' + r.error);
+    }
 
     // ── Reference images: chosen once from the project, re-attached to every prompt (Flow clears them on submit) ──
     const thumb = (a, on, onclick) => h('figure', { className: on ? 'on' : '', title: `${a.name} · ${a.type}`, onclick },
@@ -231,7 +259,7 @@
         const redo = sent.filter((it) => it.status !== 'done').map((it) => '#' + it.n);
         setStatus(`${ui.status.textContent} Xong: ${results.size} ảnh.${redo.length ? ' Cần làm lại: ' + redo.join(', ') : ''}`);
         render();
-        if (results.size) downloadZip();
+        if (results.size && !studioJob) downloadZip(); // with Studio the images are already there
     }
 
     async function tick() {
@@ -279,8 +307,10 @@
                 tile.dataset.fbDone = '1';
                 try {
                     const { bytes, ext } = await FlowDom.imageBytes(img);
-                    results.set(`${it.expect > 1 ? `${it.n}-${tile.dataset.fbSlot}` : it.n}.${ext}`, bytes);
+                    const name = `${it.expect > 1 ? `${it.n}-${tile.dataset.fbSlot}` : it.n}.${ext}`;
+                    results.set(name, bytes);
                     ui.download.disabled = false;
+                    if (studioJob) await sendToStudio(name, bytes, ext); // a failure here still leaves it in the zip
                     it.got++;
                 } catch (e) {
                     it.bad++;

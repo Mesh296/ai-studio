@@ -1,9 +1,8 @@
 # ai-studio
 
-Các tool AI dùng cho sản xuất nội dung.
+Các tool AI để làm video cho kênh, chạy trên máy local.
 
 | Thư mục | Tool |
 |---|---|
-| [`extension/`](extension/README.md) | **Flow Batch Image**: Chrome extension tạo hàng loạt ảnh trên Google Flow từ danh sách prompt, đánh số 1..n và tải về dạng zip. Load thư mục này bằng *Load unpacked* trong `chrome://extensions`. |
-
-Tool tiếp theo (web hoặc app) sẽ nằm trong một thư mục riêng cạnh `extension/`.
+| [`studio/`](studio/README.md) | **AI Studio**: nhập chủ đề → kịch bản, title, voice, phụ đề, prompt ảnh, description → ghép video. Chạy `python3 studio/server.py`. |
+| [`flow-extension/`](flow-extension/README.md) | **Flow Batch Image**: Chrome extension tạo hàng loạt ảnh trên Google Flow, đánh số 1..n, gửi thẳng về AI Studio hoặc tải zip. Load thư mục này bằng *Load unpacked* trong `chrome://extensions`. |

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Studio</title>
+<style>
+  :root { color-scheme: dark; --bg:#121214; --card:#1c1c20; --line:#2c2c32; --mute:#9ca3af; --acc:#8ab4f8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: #e5e7eb; font: 14px/1.5 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  header b { font-size: 16px; flex: 1; }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 16px; padding: 16px 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  input, textarea, select { width: 100%; background: #0d0d0f; color: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: inherit; }
+  textarea { min-height: 70px; resize: vertical; }
+  button { background: #2a2a30; color: #fff; border: 0; border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button.primary { background: var(--acc); color: #000; font-weight: 600; }
+  button.small { padding: 3px 8px; font-size: 12px; }
+  label { display: block; font-size: 12px; color: var(--mute); margin: 8px 0 3px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .mute { color: var(--mute); font-size: 12px; }
+  .job { padding: 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+  .job.on { border-color: var(--acc); background: #22222a; }
+  .step { display: grid; grid-template-columns: 170px 90px 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .st { font-size: 12px; font-weight: 600; }
+  .st.done { color: #34d399; } .st.running, .st.waiting { color: #fbbf24; } .st.failed { color: #f87171; } .st.pending { color: var(--mute); }
+  pre { white-space: pre-wrap; background: #0d0d0f; border: 1px solid var(--line); border-radius: 6px; padding: 10px; max-height: 320px; overflow: auto; font-size: 12px; }
+  .log { grid-column: 1 / -1; }
+  video, audio { width: 100%; margin-top: 6px; }
+  h3 { margin: 0 0 8px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header><b>AI Studio</b><span id="credits" class="mute"></span></header>
+<main>
+  <section>
+    <div class="card">
+      <h3>Video mới</h3>
+      <textarea id="topic" placeholder="Chủ đề hoặc title, vd: 낚시 / 【심리학】 그냥 취미가 아닙니다. 낚시를 좋아하는 사람에게 숨겨진 7가지 심리"></textarea>
+      <div class="row" style="margin-top:8px"><button class="primary" id="go">Generate</button></div>
+    </div>
+    <details class="card" id="settings">
+      <summary>Cài đặt</summary>
+      <label>Voice (GoVoice): provider · model · voice_id · ngôn ngữ</label>
+      <div class="row"><input id="provider" style="flex:1"><input id="model_id" style="flex:1"></div>
+      <input id="voice_id" style="margin-top:6px"><input id="language_code" style="margin-top:6px">
+      <label>voice_settings (JSON)</label><textarea id="voice_settings"></textarea>
+      <label>Model Claude (để trống = mặc định của máy)</label><input id="claude_model" placeholder="vd: opus, sonnet">
+      <label>Tham số thêm cho ghép video (build_slideshow.py)</label><input id="video_args" placeholder="vd: --crf 26 --no-vintage">
+      <div class="row" style="margin-top:8px"><button id="save">Lưu</button><span id="saved" class="mute"></span></div>
+    </details>
+    <div class="card"><h3>Các video</h3><div id="jobs"></div></div>
+  </section>
+  <section id="detail"></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.filter((k) => k != null)); return el; };
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, { ...opts, headers: { 'X-Studio': '1', ...(opts.headers || {}) } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+};
+const post = (path, body) => api(path, { method: 'POST', body: body == null ? '' : JSON.stringify(body) });
+const STATUS = { pending: 'chờ', running: 'đang chạy', waiting: 'chờ ảnh', done: 'xong', failed: 'lỗi' };
+let current = null, openLogs = new Set(), shownText = {};
+
+async function loadSettings() {
+  const s = await api('/api/settings'); const v = s.voice || {};
+  for (const k of ['provider', 'model_id', 'voice_id', 'language_code']) $(k).value = v[k] || '';
+  $('voice_settings').value = JSON.stringify(v.voice_settings || {}, null, 1);
+  $('claude_model').value = s.claude_model || ''; $('video_args').value = s.video_args || '';
+}
+$('save').onclick = async () => {
+  try {
+    const voice = { provider: $('provider').value.trim(), model_id: $('model_id').value.trim(), voice_id: $('voice_id').value.trim(),
+      language_code: $('language_code').value.trim(), voice_settings: JSON.parse($('voice_settings').value || '{}') };
+    await post('/api/settings', { voice, claude_model: $('claude_model').value.trim(), video_args: $('video_args').value.trim() });
+    $('saved').textContent = 'Đã lưu';
+  } catch (e) { $('saved').textContent = 'Lỗi: ' + e.message; }
+};
+$('go').onclick = async () => {
+  try { const job = await post('/api/jobs', { topic: $('topic').value }); $('topic').value = ''; current = job.id; refresh(); }
+  catch (e) { alert(e.message); }
+};
+
+async function refresh() {
+  const jobs = await api('/api/jobs');
+  if (!current && jobs[0]) current = jobs[0].id;
+  $('jobs').replaceChildren(...jobs.map((j) => {
+    const done = Object.values(j.steps).filter((s) => s.status === 'done').length;
+    const bad = Object.values(j.steps).some((s) => s.status === 'failed');
+    return h('div', { className: 'job' + (j.id === current ? ' on' : ''), onclick: () => { current = j.id; shownText = {}; refresh(); } },
+      h('div', {}, j.topic), h('div', { className: 'mute' }, `${done}/8 bước${bad ? ' · có lỗi' : ''} · ${new Date(j.created * 1000).toLocaleString()}`));
+  }));
+  if (current) renderJob(await api('/api/jobs/' + encodeURIComponent(current)));
+}
+
+const file = (job, name) => `/api/jobs/${encodeURIComponent(job.id)}/file/${name}`;
+async function textBlock(job, name, title) {
+  if (!job.files.includes(name)) return null;
+  const key = job.id + name;
+  if (!shownText[key]) shownText[key] = await (await fetch(file(job, name))).text();
+  const text = shownText[key];
+  return h('div', { className: 'card' }, h('div', { className: 'row' }, h('h3', { style: 'flex:1' }, title),
+    h('button', { className: 'small', onclick: () => navigator.clipboard.writeText(text) }, 'Copy'),
+    h('a', { href: file(job, name), target: '_blank' }, h('button', { className: 'small' }, 'Mở file'))), h('pre', {}, text));
+}
+
+let lastSig = '';
+async function renderJob(job, force = false) {
+  // Re-rendering replaces the audio/video players, so only redraw when something changed.
+  const sig = JSON.stringify([job.id, job.steps, job.files, job.images.length, [...openLogs].map((n) => job.logs[n])]);
+  if (sig === lastSig && !force) return;
+  lastSig = sig;
+  const steps = Object.entries(job.steps).map(([name, s]) => {
+    const row = h('div', { className: 'step' }, h('div', {}, s.label), h('div', { className: 'st ' + s.status }, STATUS[s.status]),
+      h('div', { className: 'mute' }, s.error || s.note || ''),
+      h('div', { className: 'row' },
+        h('button', { className: 'small', onclick: () => { openLogs.has(name) ? openLogs.delete(name) : openLogs.add(name); renderJob(job, true); } }, 'Log'),
+        name !== 'images' ? h('button', { className: 'small', onclick: () => confirm(`Làm lại "${s.label}" và các bước sau nó?`) && post(`/api/jobs/${job.id}/redo/${name}`).then(refresh) }, 'Làm lại') : null));
+    if (openLogs.has(name)) row.append(h('pre', { className: 'log' }, (job.logs[name] || ['(chưa có log)']).join('\n')));
+    return row;
+  });
+  const zip = h('input', { type: 'file', accept: '.zip', onchange: async () => {
+    const r = await api(`/api/jobs/${job.id}/images-zip`, { method: 'POST', body: zip.files[0] }); alert(`Đã nhận ${r.saved} ảnh`); refresh();
+  } });
+  const media = [];
+  if (job.files.includes('voice.mp3')) media.push(h('div', { className: 'card' }, h('h3', {}, 'Voice'), h('audio', { controls: true, src: file(job, 'voice.mp3'), preload: 'none' })));
+  if (job.prompts) media.push(h('div', { className: 'card' }, h('h3', {}, `Ảnh: ${job.images.length}/${job.prompts}`),
+    h('div', { className: 'mute' }, 'Mở dự án Google Flow có nhân vật Nyo → bảng Flow Batch → "Lấy từ Studio" → Bắt đầu và nhấn Enter từng prompt. Ảnh tự gửi về đây, đủ ảnh thì tự ghép video.'),
+    h('label', {}, 'Hoặc tải lên file zip ảnh (1.webp, 2.webp…)'), zip));
+  if (job.files.includes('final.mp4')) media.push(h('div', { className: 'card' }, h('h3', {}, 'Video hoàn chỉnh'), h('video', { controls: true, src: file(job, 'final.mp4'), preload: 'metadata' })));
+  const texts = (await Promise.all([['title.md', 'Title + thumbnail'], ['seo.md', 'Description + tags'], ['scene_prompts.txt', 'Prompt ảnh'], ['transcript.txt', 'Kịch bản']]
+    .map(([n, t]) => textBlock(job, n, t)))).filter(Boolean);
+  if (job.id !== current) return;
+  $('detail').replaceChildren(
+    h('div', { className: 'card' },
+      h('div', { className: 'row' }, h('h3', { style: 'flex:1' }, job.topic),
+        h('button', { className: 'small', onclick: () => post(`/api/jobs/${job.id}/resume`).then(refresh) }, 'Chạy tiếp'),
+        h('button', { className: 'small', onclick: () => post(`/api/jobs/${job.id}/open`) }, 'Mở thư mục')),
+      h('div', { className: 'mute' }, job.folder), ...steps),
+    ...media, ...texts);
+}
+
+api('/api/credits').then((c) => ($('credits').textContent = `GoVoice: ${c.credit_balance} credit`)).catch(() => ($('credits').textContent = 'GoVoice: lỗi key'));
+loadSettings().catch((e) => ($('saved').textContent = e.message));
+refresh();
+setInterval(() => { if (!document.hidden && !document.querySelector('pre.log:hover')) refresh().catch(() => {}); }, 3000);
+</script>
+</body>
+</html>

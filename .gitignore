@@ -16,3 +16,10 @@ node_modules/
 dist/
 build/
 *.log
+
+# Secrets and local data
+.env
+.env.*
+studio/jobs/
+studio/data/
+__pycache__/

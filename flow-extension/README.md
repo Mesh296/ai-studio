@@ -5,8 +5,12 @@ Tạo hàng loạt ảnh trên [Google Flow](https://flow.google.com) từ một
 ## Cài đặt và cập nhật
 
 1. Mở `chrome://extensions`, bật **Developer mode**.
-2. Bấm **Load unpacked**, chọn thư mục `extension/` này.
+2. Bấm **Load unpacked**, chọn thư mục `flow-extension/` này.
 3. Khi code đổi (sau `git pull`), bấm nút ↻ trên thẻ extension rồi tải lại tab Flow.
+
+## Dùng với AI Studio
+
+Khi `python3 studio/server.py` đang chạy và một video đã tới bước "Ảnh từ Flow": mở dự án Flow có nhân vật Nyo, bấm **Lấy từ Studio** trên bảng Flow Batch. Danh sách prompt, số bắt đầu và tên zip được điền sẵn. Mỗi ảnh xong được gửi ngay về Studio; đủ ảnh thì Studio tự ghép video. Sửa tay ô prompt thì extension ngừng gửi về Studio.
 
 ## Cách dùng
 
@@ -37,8 +41,9 @@ Flow chỉ nhận lệnh tạo ảnh từ thao tác thật của người dùng.
 | `manifest.json` | Khai báo extension (MV3), chỉ chạy trên `flow.google.com` |
 | `content.js` | Bảng điều khiển + vòng chạy batch |
 | `flow-dom.js` | Mọi thao tác với trang Flow (ô prompt, picker tham chiếu, cài đặt, lưới ảnh) |
-| `zip-store.js` | Tạo file zip không cần thư viện. Tự kiểm tra: `node extension/zip-store.js` |
+| `zip-store.js` | Tạo file zip không cần thư viện. Tự kiểm tra: `node flow-extension/zip-store.js` |
 | `panel-style.js` | CSS của bảng |
+| `background.js` | Chuyển request của bảng tới AI Studio trên `127.0.0.1:8787` |
 | `popup.html`, `popup.js` | Popup khi bấm icon extension |
 
 Fork từ [Shivanshu85/Google-Flow-Automation](https://github.com/Shivanshu85/Google-Flow-Automation) (MIT), viết lại cho `flow.google.com`. Có tham khảo [MuazAshraf/flow_automation_tool](https://github.com/MuazAshraf/flow_automation_tool).
