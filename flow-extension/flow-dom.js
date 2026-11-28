@@ -50,13 +50,21 @@ const FlowDom = (() => {
         sel.collapseToEnd();
     }
 
+    // Labels shown above the text, e.g. a character reference shows its name ("Nyo"); image references show none.
+    const attachedNames = () => [...(promptBar()?.querySelectorAll('*') || [])]
+        .filter((el) => !el.children.length && !editor()?.contains(el) && visible(el))
+        .map((el) => text(el).toLowerCase()).filter(Boolean);
+
     // Flow's own "close" button clears text and attached references; fall back to deleting text.
+    // Stop as soon as a click changes nothing: whatever is left is something Flow keeps on purpose.
     async function clearPrompt() {
-        for (let i = 0; i < 5 && (editorText() || attachedCount()); i++) {
+        for (let i = 0; i < 3 && (editorText() || attachedCount()); i++) {
             const x = barButton('close');
             if (!x) break;
+            const before = editorText() + '|' + attachedCount();
             x.click();
             await sleep(400);
+            if (editorText() + '|' + attachedCount() === before) break;
         }
         const ed = editor();
         if (!ed) return;
@@ -104,11 +112,16 @@ const FlowDom = (() => {
         const add = barButton('add');
         if (!add) throw new Error('Không thấy nút "+" của ô prompt');
         add.click();
-        const same = (o) => optName(o) === ref.name;
-        const opt = await searchPicker(ref.name, (o) => same(o) && (!ref.src || optSrc(o) === ref.src)) || options().find(same);
+        const want = ref.name.toLowerCase();
+        const same = (o) => optName(o).toLowerCase() === want;
+        // A chosen reference carries its thumbnail URL, so two assets with the same name are told apart.
+        // A name typed as @name has none: take the exact name, else the first name starting with it.
+        const opt = await searchPicker(ref.name, (o) => same(o) && (!ref.src || optSrc(o) === ref.src))
+            || options().find(same) || (!ref.src && options().find((o) => optName(o).toLowerCase().startsWith(want)));
         if (!opt) {
+            const seen = options().slice(0, 5).map(optName).join(', ');
             await closeOverlays();
-            throw new Error(`Không thấy ảnh tham chiếu "${ref.name}" trong dự án`);
+            throw new Error(`Không thấy "${ref.name}" trong dự án${seen ? ` (Flow gợi ý: ${seen})` : ''}`);
         }
         // Clicking an option usually attaches it at once; if not, the picker's "add to prompt" button does.
         opt.click();
@@ -140,26 +153,47 @@ const FlowDom = (() => {
         return false;
     }
 
-    // Puts one prompt in Flow's box: clears it, attaches `refs`, types the text ("@name" → mention).
+    // Names whose "@" chip Flow did not offer (it can hide some assets, e.g. characters, from "@");
+    // later prompts attach those as references straight away instead of retrying the chip.
+    const noChip = new Set();
+
+    // Puts one prompt in Flow's box: clears it, attaches `refs`, types the text.
+    // "@name" becomes an inline chip; if the asset is already attached (or no chip is offered) it is
+    // attached as a reference and the name is typed as plain text, which gives the model the same asset.
     async function fillPrompt(prompt, refs = []) {
         if (!editor()) throw new Error('Không thấy ô nhập prompt của Flow');
         await clearPrompt();
         // Right after a submit Flow is still animating the old references away; counting them would
         // make a fresh attachment look like it never arrived.
-        await waitFor(() => !attachedCount(), 3000);
-        for (const ref of refs) await attachReference(ref);
+        await waitFor(() => !attachedCount(), 1500);
+        const attached = new Set(attachedNames());
+        for (const ref of refs) {
+            if (attached.has(ref.name.toLowerCase())) continue; // e.g. a character Flow keeps between prompts
+            await attachReference(ref);
+            attached.add(ref.name.toLowerCase());
+        }
         caretToEnd();
         for (const part of prompt.split(MENTION_SPLIT)) {
             if (!part) continue;
+            const name = part.slice(1), key = name.toLowerCase();
             if (!part.startsWith('@')) {
                 document.execCommand('insertText', false, part);
-                continue;
+            } else if (attached.has(key) || new Set(attachedNames()).has(key)) {
+                document.execCommand('insertText', false, name);
+            } else if (!noChip.has(key) && (await insertMention(name))) {
+                caretToEnd();
+            } else {
+                noChip.add(key);
+                try {
+                    await attachReference({ name });
+                } catch (e) {
+                    await clearPrompt();
+                    throw e;
+                }
+                attached.add(key);
+                caretToEnd();
+                document.execCommand('insertText', false, name);
             }
-            if (!(await insertMention(part.slice(1)))) {
-                await clearPrompt();
-                throw new Error(`Không tìm thấy "${part}" trong dự án này`);
-            }
-            caretToEnd();
         }
     }
 
