@@ -169,5 +169,6 @@ def step_video(job, log):
         (frames / f"{n}{f.suffix.lower()}").symlink_to(f.resolve())
     run(["python3", SKILLS / "jp-img2vid" / "scripts" / "build_slideshow.py",
          "--images", frames, "--timing", "image_timestamps.txt", "--audio", "voice.mp3",
-         "--out", "final.mp4", "--workdir", job.dir / "tmp", *job.settings.get("video_args", "").split()],
+         # --no-vintage: keep the images' original colors (the skill's film look tints everything yellow)
+         "--out", "final.mp4", "--workdir", job.dir / "tmp", "--no-vintage", *job.settings.get("video_args", "").split()],
         job.dir, log)
