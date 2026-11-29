@@ -268,7 +268,7 @@ const FlowDom = (() => {
         const seen = new Set();
         scroller.scrollTop = 0;
         await sleep(1200);
-        for (let idle = 0; idle < 3;) {
+        for (let idle = 0; idle < 6;) {
             let fresh = 0;
             for (const tile of tiles()) {
                 const id = tile.querySelector('img[data-media-id]')?.dataset.mediaId;
@@ -278,24 +278,21 @@ const FlowDom = (() => {
                 yield tile;
             }
             const top = scroller.scrollTop;
-            scroller.scrollTop += scroller.clientHeight * 0.7;
+            scroller.scrollTop += scroller.clientHeight * 0.5;
             await sleep(1200);
             idle = scroller.scrollTop === top && !fresh ? idle + 1 : 0;
         }
     }
 
-    // A tile shows only a short title; its "reuse prompt" button (icon "redo") puts the full prompt in the box.
+    // A tile shows only a short title; its "reuse prompt" button (icon "redo") puts the full prompt in the
+    // box, replacing what is there. The box is not emptied first: Flow syncs an emptied box a moment later
+    // and on a busy page that sync wipes the reused prompt. Unchanged text means the same prompt as before.
     async function tilePrompt(tile) {
         const reuse = [...tile.querySelectorAll('button')].find((b) => b.textContent.trim() === 'redo');
-        const ed = editor();
-        if (!reuse || !ed) return '';
-        ed.focus();
-        document.execCommand('selectAll');
-        document.execCommand('delete');
-        // Flow syncs the emptied box a moment later; a click before that gets wiped by that sync.
-        await sleep(300);
+        if (!reuse || !editor()) return '';
+        const before = editorText();
         reuse.click();
-        await waitFor(editorText, 3000);
+        await waitFor(() => editorText() && editorText() !== before, 1500);
         return editorText();
     }
 

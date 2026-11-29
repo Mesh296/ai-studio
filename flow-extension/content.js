@@ -341,35 +341,68 @@
 
     // Images already in the project (made by a batch tool inside Flow, or an earlier run) are numbered by
     // matching each one's full prompt to a line. Flow lists newest first, so a line gets its newest image.
+    // Prompts already read are remembered per project; pressing again only looks for lines still missing.
+    let lastCollect = { prompts: '', missing: null };
     async function collectExisting() {
         const lines = ui.prompts.value.split('\n').map((s) => s.trim()).filter(Boolean);
         if (!lines.length) return setStatus('Dán list prompt (hoặc Lấy từ Studio) trước.');
         if (phase !== 'idle') return setStatus('Đang chạy, đợi xong hoặc Dừng trước.');
-        const norm = (s) => s.replace(/@/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); // "@", spaces, punctuation don't count
+        const only = lastCollect.prompts === ui.prompts.value ? lastCollect.missing : null;
         const open = new Map(); // prompt → its line numbers still without an image
-        lines.forEach((l, i) => open.set(norm(l), [...(open.get(norm(l)) || []), i + 1]));
+        lines.forEach((l, i) => (!only || only.includes(i + 1)) && open.set(norm(l), [...(open.get(norm(l)) || []), i + 1]));
+        const missing = () => [...open.values()].flat().sort((a, b) => a - b);
+        const known = new Set(lines.map(norm));
+        const cacheKey = 'flowBatchPrompts:' + location.pathname.split('/')[2];
+        const cache = (await chrome.storage.local.get(cacheKey))[cacheKey] || {}; // media id → prompt
         zipName = cleanName(ui.zip.value) || `flow-batch-${stamp()}`;
         results = new Map();
         phase = 'collecting';
         ui.run.disabled = ui.collect.disabled = true;
-        let seen = 0, got = 0, part = 0;
+        const done = new Set(), stray = []; // stray: prompts matching no line, listed to spot a mismatch
+        let got = 0, part = 0, unread = 0;
         // Without Studio, zip every 100 images so a long batch never sits in memory all at once.
         const flush = () => results.size && (downloadZip(`${zipName}-${++part}`), (results = new Map()));
         try {
-            for await (const tile of FlowDom.imageTiles()) {
-                setStatus(`Đang gom: đã xem ${++seen} ảnh, khớp ${got}/${lines.length}…`);
-                const n = open.get(norm(await FlowDom.tilePrompt(tile)))?.shift();
-                if (!n) continue;
-                const { bytes, ext } = await FlowDom.imageBytes(tile.querySelector('img[data-media-id]'));
-                // With Studio each image goes straight there, so a long batch never piles up in memory.
-                if (studioJob) await sendToStudio(`${n}.${ext}`, bytes, ext);
-                else results.set(`${n}.${ext}`, bytes);
-                got++;
-                if (results.size >= 100) flush();
+            // Scrolling the virtual grid can skip rows, so scan again until a scan finds no new image.
+            for (let scan = 1, fresh = 1; fresh && scan <= 4 && missing().length; scan++) {
+                fresh = 0;
+                for await (const tile of FlowDom.imageTiles()) {
+                    const img = tile.querySelector('img[data-media-id]');
+                    const id = img?.dataset.mediaId;
+                    if (!id || done.has(id)) continue;
+                    done.add(id);
+                    fresh++;
+                    setStatus(`Đang gom (lượt ${scan}): đã xem ${done.size} ảnh, thêm ${got}, còn thiếu ${missing().length}…`);
+                    if (!cache[id]) {
+                        cache[id] = await FlowDom.tilePrompt(tile);
+                        if (!cache[id]) {
+                            unread++;
+                            delete cache[id];
+                            continue;
+                        }
+                        if (done.size % 20 === 0) chrome.storage.local.set({ [cacheKey]: cache });
+                    }
+                    const nums = open.get(norm(cache[id]));
+                    if (!known.has(norm(cache[id]))) stray.push(cache[id]);
+                    const n = nums?.shift();
+                    if (!n) continue;
+                    const { bytes, ext } = await FlowDom.imageBytes(img);
+                    // With Studio each image goes straight there, so a long batch never piles up in memory.
+                    if (studioJob) await sendToStudio(`${n}.${ext}`, bytes, ext);
+                    else results.set(`${n}.${ext}`, bytes);
+                    got++;
+                    if (results.size >= 100) flush();
+                    if (!missing().length) break;
+                }
             }
-            const missing = [...open.values()].flat().sort((a, b) => a - b);
-            setStatus(`Gom xong ${got}/${lines.length} ảnh${studioJob ? ', đã gửi về Studio' : ''}.`
-                + (missing.length ? ` Chưa có ảnh: #${missing.slice(0, 40).join(', #')}${missing.length > 40 ? '…' : ''}` : ''));
+            const left = missing();
+            lastCollect = { prompts: ui.prompts.value, missing: left };
+            setStatus(`Gom xong: thêm ${got} ảnh${studioJob ? ' (đã gửi về Studio)' : ''}, còn thiếu ${left.length}/${lines.length} dòng.`
+                + ` Đã xem ${done.size} ảnh: ${unread} không đọc được prompt, ${stray.length} không khớp dòng nào (danh sách bên dưới).`
+                + (left.length ? ` Thiếu: #${left.slice(0, 40).join(', #')}${left.length > 40 ? '…' : ''}. Bấm lại chỉ tìm các dòng thiếu.` : ''));
+            ui.list.replaceChildren(...stray.slice(0, 100).map((p) => h('li', { className: 'failed', title: p },
+                h('span', { className: 'n' }, '?'), h('span', { className: 't' }, p))));
             if (part) flush();
             else if (results.size) {
                 ui.download.disabled = false;
@@ -378,6 +411,7 @@
         } catch (e) {
             setStatus(`Dừng khi gom (được ${got} ảnh): ${e.message}`);
         } finally {
+            chrome.storage.local.set({ [cacheKey]: cache });
             await FlowDom.clearPrompt();
             phase = 'idle';
             ui.run.disabled = ui.collect.disabled = false;
