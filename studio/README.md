@@ -20,7 +20,7 @@ Trình duyệt tự mở `http://127.0.0.1:8787`. Không cần cài thêm gì ng
 | Phụ đề | WhisperX (skill `audio-transcribe`) + `audio_to_srt.py`, chạy trên máy, không tốn credit | `voice.srt` |
 | Prompt ảnh + mốc | Claude + skill `transcript-broll-pipeline` (style `nyo`) | `scene_prompts.txt`, `image_timestamps.txt` |
 | Description + tags | Claude + skill `youtube-seo-description` (song song với prompt ảnh) | `seo.md` |
-| Ảnh | **Bạn**: Copy prompt → tool Flow Batch trong Flow ([cách dựng](../docs/flow-batch-tool-description.md)) → Start, chờ → Download ZIP → tải zip lên Studio. Hoặc extension `flow-extension/` (nhấn Enter từng prompt, ảnh tự gửi về). | `images/1.png…` |
+| Ảnh | **Bạn**: Copy prompt → tool Storyboard Batch trong Flow ([cách dựng](../docs/flow-batch-tool-description.md)) → Start, chờ → trong cùng dự án Flow, panel extension `flow-extension/`: **Lấy từ Studio** → **Gom ảnh đã tạo**, ảnh tự về Studio theo đúng số dòng. | `images/1.webp…` |
 | Ghép video | `build_slideshow.py` của skill `jp-img2vid` (transition dịu + lớp film), tự chạy khi đủ ảnh | `final.mp4` |
 
 Mỗi video là một thư mục trong `studio/jobs/` (không commit). Bước nào lỗi thì xem **Log**, sửa xong bấm **Chạy tiếp**. **Làm lại** chạy lại một bước và mọi bước sau nó. Khi làm lại prompt ảnh, ảnh cũ được chuyển sang `images-old-…`, không bị xoá.
