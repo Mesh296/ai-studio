@@ -8,7 +8,7 @@ so a finished step is simply its output files and any step can be re-run on its 
   broll   → scene_prompts.txt, image_timestamps.txt   (Claude: skill transcript-broll-pipeline)
   seo     → seo.md                         (Claude: skill youtube-seo-description)
   images  → images/1..N                    (you, with the Flow Batch extension)
-  video   → final.mp4                      (build_slideshow.py of skill jp-img2vid)
+  video   → final.mp4                      (build_slideshow.py of skill img2vid)
 """
 import json
 import re
@@ -167,8 +167,7 @@ def step_video(job, log):
     frames.mkdir()
     for n, f in image_files(job).items():
         (frames / f"{n}{f.suffix.lower()}").symlink_to(f.resolve())
-    run(["python3", SKILLS / "jp-img2vid" / "scripts" / "build_slideshow.py",
+    run(["python3", SKILLS / "img2vid" / "scripts" / "build_slideshow.py",
          "--images", frames, "--timing", "image_timestamps.txt", "--audio", "voice.mp3",
-         # --no-vintage: keep the images' original colors (the skill's film look tints everything yellow)
-         "--out", "final.mp4", "--workdir", job.dir / "tmp", "--no-vintage", *job.settings.get("video_args", "").split()],
+         "--out", "final.mp4", "--workdir", job.dir / "tmp", *job.settings.get("video_args", "").split()],
         job.dir, log)
