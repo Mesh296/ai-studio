@@ -259,8 +259,48 @@ const FlowDom = (() => {
         return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg') };
     }
 
+    // ── Images already in the project (e.g. made by a batch tool inside Flow) ──
+    // The grid is virtual: only rows near the screen exist. Scroll it from the top (newest image) to the
+    // end and yield every image tile once. A few still rounds at the end let Flow load more images.
+    async function* imageTiles() {
+        const scroller = document.querySelector('.cdk-virtual-scrollable');
+        if (!scroller) throw new Error('Không thấy lưới ảnh của dự án');
+        const seen = new Set();
+        scroller.scrollTop = 0;
+        await sleep(1200);
+        for (let idle = 0; idle < 3;) {
+            let fresh = 0;
+            for (const tile of tiles()) {
+                const id = tile.querySelector('img[data-media-id]')?.dataset.mediaId;
+                if (!id || seen.has(id)) continue;
+                seen.add(id);
+                fresh++;
+                yield tile;
+            }
+            const top = scroller.scrollTop;
+            scroller.scrollTop += scroller.clientHeight * 0.7;
+            await sleep(1200);
+            idle = scroller.scrollTop === top && !fresh ? idle + 1 : 0;
+        }
+    }
+
+    // A tile shows only a short title; its "reuse prompt" button (icon "redo") puts the full prompt in the box.
+    async function tilePrompt(tile) {
+        const reuse = [...tile.querySelectorAll('button')].find((b) => b.textContent.trim() === 'redo');
+        const ed = editor();
+        if (!reuse || !ed) return '';
+        ed.focus();
+        document.execCommand('selectAll');
+        document.execCommand('delete');
+        // Flow syncs the emptied box a moment later; a click before that gets wiped by that sync.
+        await sleep(300);
+        reuse.click();
+        await waitFor(editorText, 3000);
+        return editorText();
+    }
+
     return {
         sleep, editor, editorText, outputsPerPrompt, clearPrompt, fillPrompt, listAssets, applySettings,
-        tiles, isPending, tileText, finishedImage, imageBytes,
+        tiles, isPending, tileText, finishedImage, imageBytes, imageTiles, tilePrompt,
     };
 })();

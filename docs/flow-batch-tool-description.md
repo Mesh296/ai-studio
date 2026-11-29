@@ -16,7 +16,8 @@ Batch image generator for a storyboard. Inputs: (1) a large textarea "Prompts", 
 
 1. Studio chạy tới bước **Ảnh từ Flow** → bấm **Copy** ở khung "Prompt ảnh".
 2. Mở tool trong dự án Flow có Nyo → dán vào ô Prompts → chọn ảnh Nyo làm tham chiếu → chọn model, tỉ lệ → **Start**. Để đó chờ.
-3. Xong thì **Download ZIP** → trong Studio, mục "Ảnh", chọn file zip vừa tải. Đủ ảnh thì Studio tự ghép video.
+3. Xong thì lấy ảnh về Studio bằng extension Flow Batch (thư mục `flow-extension/`), ngay trong dự án đó: **Lấy từ Studio** → **Gom ảnh đã tạo**. Extension đọc prompt của từng ảnh trong dự án, đánh số theo dòng khớp và gửi thẳng về Studio, không qua zip. Đủ ảnh thì Studio tự ghép video.
+   Cách khác: **Download ZIP** của tool → trong Studio, mục "Ảnh", chọn các file zip vừa tải.
 
 Tool sai hoặc lỗi thì bấm **Chỉnh sửa** trong tool và mô tả lỗi cho trình dựng; nó tự sửa code.
 
@@ -35,7 +36,7 @@ Nên giữ **1 ảnh mỗi lần** cho lô dài. Nếu vẫn bị báo "quá nha
 Tool gom cả lô ảnh full-size vào bộ nhớ một lần nên hết RAM. Bấm **Chỉnh sửa**, gửi đoạn này:
 
 ```text
-Download ZIP loads for a long time and then the tool crashes (out of memory) on a long batch. Rewrite it: split the download into ZIP files of at most 30 images each (part 1 holds 1–30, part 2 holds 31–60, and so on), downloaded one after another, file names unchanged (1.png, 2.png ...). Build each part one image at a time: fetch the image, add its raw bytes with no compression (STORE), never as base64 or a data URL, and release everything from a part once it is downloaded before starting the next. Show "Zipping 37/275". If an image cannot be fetched, skip it, list it at the end and continue. Also save the batch state (each line's status and its generated image) so that reopening the tool after a crash still shows the finished lines and Download ZIP still works. Add a "Recover from project" button for a batch whose state was lost: for every line in the Prompts box (after removing "@"), find the image in this project generated from that exact prompt, newest first, mark the line done with that image, and leave lines with no match as waiting so Start generates only those.
+Download ZIP loads for a long time and then the tool crashes (out of memory) on a long batch. Rewrite it: split the download into ZIP files of at most 30 images each (part 1 holds 1–30, part 2 holds 31–60, and so on), downloaded one after another, file names unchanged (1.png, 2.png ...). Build each part one image at a time: fetch the image, add its raw bytes with no compression (STORE), never as base64 or a data URL, and release everything from a part once it is downloaded before starting the next. Show "Zipping 37/275". If an image cannot be fetched, skip it, list it at the end and continue. Also save the batch state (each line's status and its generated image) so that reopening the tool after a crash still shows the finished lines and Download ZIP still works.
 ```
 
-Sau khi sửa: mở tool ở chế độ **Công cụ** (không chạy trong khung Xem trước của Chỉnh sửa). Nếu danh sách tiến độ trống, dán lại đúng list prompt cũ rồi bấm **Recover from project** → **Download ZIP**. Trong Studio chọn tất cả các file zip một lần.
+Ảnh của lô vừa bị treo vẫn nằm trong dự án: dùng **Gom ảnh đã tạo** của extension như bước 3 ở trên, không cần tool. Tool trong Flow không tự liệt kê được ảnh của dự án (nút Recover chỉ mở bảng chọn từng ảnh), nên đừng nhờ trình dựng làm phần khôi phục.

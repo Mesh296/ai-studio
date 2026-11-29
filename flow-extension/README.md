@@ -22,6 +22,8 @@ Khi `python3 studio/server.py` đang chạy và một video đã tới bước "
 6. Mỗi prompt được nạp sẵn vào ô của Flow. **Bạn nhấn Enter** để tạo, extension tự nạp prompt kế tiếp. Không cần chờ ảnh xong.
 7. Khi mọi ảnh xong, zip tự tải về. Nút **Tải zip** tải lại những ảnh đã có bất cứ lúc nào.
 
+**Gom ảnh đã tạo**: lấy ảnh đã có sẵn trong dự án (vd do tool tạo ảnh hàng loạt dựng trong Flow tạo ra). Với mỗi ảnh, extension bấm nút "Sử dụng lại câu lệnh" để đọc prompt đầy đủ, khớp với dòng trong ô prompt (bỏ qua `@`, hoa thường, khoảng trắng) và đặt tên theo số dòng. Một dòng có nhiều ảnh thì lấy ảnh mới nhất. Đã **Lấy từ Studio** thì từng ảnh gửi thẳng về Studio; không thì tải về zip, mỗi file tối đa 100 ảnh (Chrome có thể hỏi cho phép tải nhiều file, bấm Cho phép). Cuối cùng báo các dòng chưa có ảnh. Mỗi ảnh mất khoảng 1 giây.
+
 Nếu Flow tạo nhiều ảnh cho một prompt, tên file là `n-1`, `n-2`… Ô **Từ prompt #** tự tăng sau mỗi prompt đã gửi. Nếu trang bị tải lại giữa chừng, chỉ cần bấm Bắt đầu để chạy tiếp; zip lần đó chỉ chứa phần chạy tiếp.
 
 ## Vì sao phải tự nhấn Enter

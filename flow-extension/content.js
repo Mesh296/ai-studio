@@ -45,6 +45,7 @@
         run: h('button', { className: 'primary' }, 'Bắt đầu'),
         stop: h('button', { hidden: true }, 'Dừng'),
         download: h('button', { disabled: true }, 'Tải zip'),
+        collect: h('button', { title: 'Ảnh đã có trong dự án (vd do tool Flow tạo): đánh số theo prompt khớp với list' }, 'Gom ảnh đã tạo'),
         status: h('div', { className: 'status' }),
         summary: h('span', { className: 'sum' }),
         list: h('ol'),
@@ -65,7 +66,8 @@
                 h('label', { style: 'flex:0 0 80px' }, 'Từ prompt #', ui.start),
                 h('label', {}, 'Tên file zip', ui.zip)),
             h('div', { className: 'row' }, ui.run, ui.stop, ui.download),
-            h('div', { className: 'hint' }, 'Mỗi prompt được nạp sẵn: bạn chỉ nhấn Enter để tạo. Đừng cuộn lưới ảnh hay tự tạo ảnh khác khi đang chạy.'),
+            h('div', { className: 'row' }, ui.collect),
+            h('div', { className: 'hint' }, 'Bắt đầu: mỗi prompt được nạp sẵn, bạn chỉ nhấn Enter. Gom ảnh đã tạo: lấy ảnh có sẵn trong dự án, đánh số theo dòng prompt khớp. Đừng cuộn lưới ảnh hay gõ vào ô prompt khi đang chạy.'),
             ui.status, ui.list));
     ui.model.setAttribute('list', 'fb-models'); // input.list is read-only, so h() can't set it
     const host = h('div', { id: 'flow-batch-host' });
@@ -94,7 +96,8 @@
     };
     ui.run.onclick = start;
     ui.stop.onclick = () => stopSending('Đã dừng. Ảnh đang tạo vẫn được thu về.');
-    ui.download.onclick = downloadZip;
+    ui.download.onclick = () => downloadZip(); // not the click event as the file name
+    ui.collect.onclick = collectExisting;
 
     // ── AI Studio (local server): load its prompts; finished images go straight back to it ──
     const studio = (msg) => chrome.runtime.sendMessage({ action: 'studio', ...msg });
@@ -156,7 +159,8 @@
 
     // While a prompt is being typed in, a stray Enter would submit half of it.
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && phase === 'filling' && e.target !== host) {
+        // Also while collecting: Flow's box then holds a reused prompt, and Enter would generate it again.
+        if (e.key === 'Enter' && (phase === 'filling' || phase === 'collecting') && e.target !== host) {
             e.preventDefault();
             e.stopImmediatePropagation();
         }
@@ -335,11 +339,56 @@
         it.status = !it.bad ? 'done' : it.got ? 'partial' : 'failed';
     }
 
-    function downloadZip() {
+    // Images already in the project (made by a batch tool inside Flow, or an earlier run) are numbered by
+    // matching each one's full prompt to a line. Flow lists newest first, so a line gets its newest image.
+    async function collectExisting() {
+        const lines = ui.prompts.value.split('\n').map((s) => s.trim()).filter(Boolean);
+        if (!lines.length) return setStatus('Dán list prompt (hoặc Lấy từ Studio) trước.');
+        if (phase !== 'idle') return setStatus('Đang chạy, đợi xong hoặc Dừng trước.');
+        const norm = (s) => s.replace(/@/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const open = new Map(); // prompt → its line numbers still without an image
+        lines.forEach((l, i) => open.set(norm(l), [...(open.get(norm(l)) || []), i + 1]));
+        zipName = cleanName(ui.zip.value) || `flow-batch-${stamp()}`;
+        results = new Map();
+        phase = 'collecting';
+        ui.run.disabled = ui.collect.disabled = true;
+        let seen = 0, got = 0, part = 0;
+        // Without Studio, zip every 100 images so a long batch never sits in memory all at once.
+        const flush = () => results.size && (downloadZip(`${zipName}-${++part}`), (results = new Map()));
+        try {
+            for await (const tile of FlowDom.imageTiles()) {
+                setStatus(`Đang gom: đã xem ${++seen} ảnh, khớp ${got}/${lines.length}…`);
+                const n = open.get(norm(await FlowDom.tilePrompt(tile)))?.shift();
+                if (!n) continue;
+                const { bytes, ext } = await FlowDom.imageBytes(tile.querySelector('img[data-media-id]'));
+                // With Studio each image goes straight there, so a long batch never piles up in memory.
+                if (studioJob) await sendToStudio(`${n}.${ext}`, bytes, ext);
+                else results.set(`${n}.${ext}`, bytes);
+                got++;
+                if (results.size >= 100) flush();
+            }
+            const missing = [...open.values()].flat().sort((a, b) => a - b);
+            setStatus(`Gom xong ${got}/${lines.length} ảnh${studioJob ? ', đã gửi về Studio' : ''}.`
+                + (missing.length ? ` Chưa có ảnh: #${missing.slice(0, 40).join(', #')}${missing.length > 40 ? '…' : ''}` : ''));
+            if (part) flush();
+            else if (results.size) {
+                ui.download.disabled = false;
+                downloadZip();
+            }
+        } catch (e) {
+            setStatus(`Dừng khi gom (được ${got} ảnh): ${e.message}`);
+        } finally {
+            await FlowDom.clearPrompt();
+            phase = 'idle';
+            ui.run.disabled = ui.collect.disabled = false;
+        }
+    }
+
+    function downloadZip(name = zipName) {
         const files = [...results].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
             .map(([name, bytes]) => ({ name, bytes }));
         const url = URL.createObjectURL(ZipStore.makeZip(files));
-        h('a', { href: url, download: `${zipName}.zip` }).click();
+        h('a', { href: url, download: `${name}.zip` }).click();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
 
