@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlparse
 
 from govoice import GoVoice, load_env
 from jobs import Jobs
-from steps import IMAGE_NAME, prompt_count, image_files
+from steps import IMAGE_NAME, prompt_count, image_files, gaps_marker
 
 HOST, PORT = "127.0.0.1", 8787
 HERE = Path(__file__).parent
@@ -163,6 +163,8 @@ class Handler(BaseHTTPRequestHandler):
                     for n in names:
                         (job.dir / "images" / Path(n).name).write_bytes(z.read(n))
                 return self.send(200, {"saved": len(names)})
+            elif action == "allow-gaps":
+                gaps_marker(job).touch()  # the waiting images step sees it and the video starts
             else:
                 return self.send(404, {"error": "not found"})
             self.send(200, {"ok": True})

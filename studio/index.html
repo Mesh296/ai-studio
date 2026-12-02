@@ -134,7 +134,13 @@ async function renderJob(job, force = false) {
   if (job.files.includes('voice.mp3')) media.push(h('div', { className: 'card' }, h('h3', {}, 'Voice'), h('audio', { controls: true, src: file(job, 'voice.mp3'), preload: 'none' })));
   if (job.prompts) media.push(h('div', { className: 'card' }, h('h3', {}, `Ảnh: ${job.images.length}/${job.prompts}`),
     h('div', { className: 'mute' }, 'Tự động: Copy khung "Prompt ảnh" bên dưới → tool Flow Batch dựng trong Flow (docs/flow-batch-tool-description.md) → Start → xong thì extension Flow Batch: "Lấy từ Studio" → "Gom ảnh đã tạo", ảnh tự về đây (hoặc Download ZIP → chọn zip ở đây). Hoặc extension Flow Batch: "Lấy từ Studio", nhấn Enter từng prompt, ảnh tự gửi về. Đủ ảnh thì tự ghép video.'),
-    h('label', {}, 'Tải lên file zip ảnh (1.png, 2.png…), chọn được nhiều file zip một lần'), zip));
+    h('label', {}, 'Tải lên file zip ảnh (1.png, 2.png…), chọn được nhiều file zip một lần'), zip,
+    job.images.length && job.images.length < job.prompts ? h('div', { className: 'row', style: 'margin-top:8px' },
+      h('button', { className: 'small', onclick: async () => {
+        if (!confirm(`Thiếu ${job.prompts - job.images.length} ảnh. Ghép video luôn, chỗ ảnh thiếu để màn đen?`)) return;
+        await post(`/api/jobs/${job.id}/allow-gaps`); refresh();
+      } }, 'Ghép luôn, ảnh thiếu để màn đen'),
+      h('span', { className: 'mute' }, 'Muốn đủ ảnh thật: chạy lại dòng thiếu trong tool Flow rồi chọn zip mới, hoặc dùng "Gom ảnh đã tạo" của extension.')) : null));
   if (job.files.includes('final.mp4')) media.push(h('div', { className: 'card' }, h('h3', {}, 'Video hoàn chỉnh'), h('video', { controls: true, src: file(job, 'final.mp4'), preload: 'metadata' })));
   const texts = (await Promise.all([['title.md', 'Title + thumbnail'], ['seo.md', 'Description + tags'], ['scene_prompts.txt', 'Prompt ảnh'], ['transcript.txt', 'Kịch bản']]
     .map(([n, t]) => textBlock(job, n, t)))).filter(Boolean);

@@ -153,12 +153,26 @@ def image_files(job):
     return found
 
 
+def missing_images(job):
+    have = image_files(job)
+    return [n for n in range(1, prompt_count(job) + 1) if n not in have]
+
+
+def gaps_marker(job):
+    """Present once you chose to build the video with black frames for the missing images. It lives in
+    images/, so redoing the b-roll step (new prompts, images moved aside) clears it too."""
+    return job.dir / "images" / ".gaps-black"
+
+
 def step_images(job, log):
-    """Done once every prompt has its image; the runner keeps calling this while it returns False."""
-    need, have = prompt_count(job), image_files(job)
-    missing = [n for n in range(1, need + 1) if n not in have]
-    job.progress("images", f"{need - len(missing)}/{need} ảnh")
-    return need > 0 and not missing
+    """Done once every prompt has its image, or gaps were allowed; the runner calls this while it returns False."""
+    need, missing = prompt_count(job), missing_images(job)
+    note = f"{need - len(missing)}/{need} ảnh"
+    if 0 < len(missing) < need:
+        note += ", thiếu " + ", ".join(f"#{n}" for n in missing[:15]) + ("…" if len(missing) > 15 else "")
+    gaps_ok = gaps_marker(job).exists()
+    job.progress("images", note + (" (để màn đen)" if missing and gaps_ok else ""))
+    return need > 0 and (not missing or gaps_ok)
 
 
 def step_video(job, log):
@@ -167,6 +181,15 @@ def step_video(job, log):
     frames.mkdir()
     for n, f in image_files(job).items():
         (frames / f"{n}{f.suffix.lower()}").symlink_to(f.resolve())
+    missing = missing_images(job)
+    if missing:  # a black frame for each image that never came back from Flow
+        black = job.dir / "tmp" / "black.png"
+        black.parent.mkdir(exist_ok=True)
+        run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=black:s=1920x1080",
+             "-frames:v", "1", black], job.dir, log)
+        for n in missing:
+            (frames / f"{n}.png").symlink_to(black)
+        log("Màn đen cho ảnh thiếu: " + ", ".join(f"#{n}" for n in missing))
     run(["python3", SKILLS / "img2vid" / "scripts" / "build_slideshow.py",
          "--images", frames, "--timing", "image_timestamps.txt", "--audio", "voice.mp3",
          "--out", "final.mp4", "--workdir", job.dir / "tmp", *job.settings.get("video_args", "").split()],
