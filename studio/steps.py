@@ -11,9 +11,11 @@ so a finished step is simply its output files and any step can be re-run on its 
   video   → final.mp4                      (build_slideshow.py of skill img2vid)
 """
 import json
+import math
 import re
 import shutil
 import subprocess
+import unicodedata
 from pathlib import Path
 
 from govoice import GoVoice, split_script
@@ -21,6 +23,9 @@ from govoice import GoVoice, split_script
 SKILLS = Path.home() / ".claude" / "skills"
 WHISPER_LANG = "ko"  # the channel is Korean
 CLAUDE_TIMEOUT = 45 * 60
+VIDEO_SECONDS = 13 * 60  # target length; the channel's best video runs 13:13
+SYLLABLES_PER_SEC_AT_1X = 5.2  # the channel's MiniMax voice: 5.18/s at speed 0.99, 6.09/s at 1.18 (measured
+# 2026-12-03). Another voice reads at its own pace: the voice step shows the measured rate, re-measure from it.
 CLAUDE_TOOLS = ["Skill", "Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch",
                 "Bash(python3:*)", "Bash(uv run:*)", "Bash(ls:*)", "Bash(wc:*)", "Bash(mkdir:*)"]
 IMAGE_NAME = re.compile(r"^(\d+)(?:-(\d+))?\.(webp|png|jpe?g)$", re.I)
@@ -30,7 +35,7 @@ AUTO = ("Đây là lượt chạy tự động, không có ai trả lời câu h
         "`anthropic-skills:`.")
 PROMPTS = {
     "script": "Dùng Skill tool gọi skill `transcript-create` để viết kịch bản cho chủ đề/title: {topic}\n\n"
-              "{auto}\nXong thì ghi vào thư mục hiện tại:\n"
+              "{auto}\n{length}Xong thì ghi vào thư mục hiện tại:\n"
               "- transcript.txt: CHỈ lời đọc tiếng Hàn, các đoạn cách nhau một dòng trống, sẵn dán vào TTS.\n"
               "- chapters.txt: danh sách chương tiếng Hàn, mỗi dòng một chương.\n"
               "- notes.md: phần tóm tắt tiếng Việt của skill.",
@@ -65,9 +70,42 @@ def run(cmd, cwd, log, timeout=None):
         raise RuntimeError(f"Lệnh lỗi (exit {proc.returncode}): {cmd[0]}")
 
 
+def reading_rate(settings):
+    """Korean syllables per second of the MiniMax voice at its speed setting (the rate scales with it).
+    None for other providers, whose speed means something else, or for an unreadable setting."""
+    voice = settings.get("voice") or {}
+    voice_settings = voice.get("voice_settings")
+    if voice.get("provider") != "minimax" or not isinstance(voice_settings, dict):
+        return None
+    try:
+        speed = float(voice_settings.get("speed", 1))
+    except (TypeError, ValueError):
+        return None
+    return SYLLABLES_PER_SEC_AT_1X * speed if math.isfinite(speed) and speed > 0 else None
+
+
+def script_length(settings):
+    """The length line of the script prompt, so a 13-minute script fits the current voice speed."""
+    rate = reading_rate(settings)
+    if not rate:
+        return ""
+    return (f"Giọng TTS đang đọc khoảng {rate:.1f} âm tiết/giây, nên kịch bản {VIDEO_SECONDS // 60} phút cần "
+            f"khoảng {int(round(rate * VIDEO_SECONDS, -1))} âm tiết Hàn (lệch tối đa 5%).\n")
+
+
+def syllables(path):
+    """Hangul syllables only; the script skill writes numbers out in words, so this is the spoken length."""
+    return len(re.findall("[가-힣]", unicodedata.normalize("NFC", Path(path).read_text(encoding="utf-8"))))
+
+
+def minutes(seconds):
+    return f"{int(seconds // 60)}:{int(seconds % 60):02d}"
+
+
 def run_claude(job, step, log):
     """Runs one skill headless with the logged-in Claude subscription and checks its output files."""
-    cmd = ["claude", "-p", PROMPTS[step].format(topic=job.topic, auto=AUTO),
+    prompt = PROMPTS[step].format(topic=job.topic, auto=AUTO, length=script_length(job.settings))
+    cmd = ["claude", "-p", prompt,
            "--output-format", "stream-json", "--verbose",
            "--permission-mode", "dontAsk", "--permission-prompts", "none",
            "--add-dir", SKILLS]
@@ -100,6 +138,9 @@ def run_claude(job, step, log):
     missing = [f for f in OUTPUTS[step] if not (job.dir / f).exists() or not (job.dir / f).stat().st_size]
     if proc.returncode or not result or result.get("is_error") or missing:
         raise RuntimeError(f"Claude chưa tạo đủ file {missing or ''}. Xem logs/{step}-claude-result.md")
+    if step == "script":  # informational: voice starts right after, so check this note against the target
+        n, rate = syllables(job.dir / "transcript.txt"), reading_rate(job.settings)
+        job.progress("script", f"{n} âm tiết" + (f" ≈ {minutes(n / rate)}" if rate else ""))
 
 
 def step_voice(job, log):
@@ -118,10 +159,15 @@ def step_voice(job, log):
         parts.append(part)
     if len(parts) == 1:
         parts[0].replace(job.dir / "voice.mp3")
-        return
-    (job.dir / "voice-parts.txt").write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
-    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", "voice-parts.txt",
-         "-c:a", "libmp3lame", "-q:a", "2", "voice.mp3"], job.dir, log)
+    else:
+        (job.dir / "voice-parts.txt").write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
+        run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", "voice-parts.txt",
+             "-c:a", "libmp3lame", "-q:a", "2", "voice.mp3"], job.dir, log)
+    try:  # only a readout: voice.mp3 is paid for and saved, so a probe error must not fail (and re-bill) the step
+        seconds = audio_seconds(job.dir / "voice.mp3")
+        job.progress("voice", f"{minutes(seconds)} · {syllables(job.dir / 'transcript.txt') / seconds:.1f} âm tiết/giây")
+    except Exception as e:  # noqa: BLE001
+        log(f"Không đo được độ dài voice.mp3: {e}")
 
 
 def audio_seconds(path):
