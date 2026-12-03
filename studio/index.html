@@ -149,7 +149,12 @@ async function renderJob(job, force = false) {
     h('div', { className: 'card' },
       h('div', { className: 'row' }, h('h3', { style: 'flex:1' }, job.topic),
         h('button', { className: 'small', onclick: () => post(`/api/jobs/${job.id}/resume`).then(refresh) }, 'Chạy tiếp'),
-        h('button', { className: 'small', onclick: () => post(`/api/jobs/${job.id}/open`) }, 'Mở thư mục')),
+        h('button', { className: 'small', onclick: () => post(`/api/jobs/${job.id}/open`) }, 'Mở thư mục'),
+        h('button', { className: 'small', onclick: async () => {
+          if (!confirm(`Xoá video "${job.topic}"?\nCả thư mục (final.mp4, ảnh, voice…) sẽ vào Thùng rác của máy, khôi phục được từ đó.`)) return;
+          try { await post(`/api/jobs/${job.id}/trash`); current = null; lastSig = ''; $('detail').replaceChildren(); refresh(); }
+          catch (e) { alert(e.message); }
+        } }, 'Xoá')),
       h('div', { className: 'mute' }, job.folder), ...steps),
     ...media, ...texts);
 }

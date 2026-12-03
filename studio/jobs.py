@@ -3,6 +3,7 @@ starts every step as soon as the steps it needs are done (so title runs beside v
 """
 import json
 import re
+import shutil
 import threading
 import time
 import traceback
@@ -149,6 +150,16 @@ class Jobs:
 
     def get(self, job_id):
         return self.items.get(job_id)
+
+    def trash(self, job):
+        """Moves the job folder to the macOS Trash (restorable from there), unless a step is still working."""
+        if any(st["status"] == "running" for st in job.state["steps"].values()):
+            raise RuntimeError("Video đang chạy một bước, chờ xong rồi xoá")
+        dest = Path.home() / ".Trash" / job.id
+        if dest.exists():
+            dest = dest.with_name(f"{job.id}-{datetime.now():%H%M%S}")
+        shutil.move(job.dir, dest)
+        self.items.pop(job.id, None)  # a thread still waiting for images dies on its next save
 
     def latest(self):
         return sorted(self.items.values(), key=lambda j: j.state["created"], reverse=True)

@@ -23,7 +23,7 @@ Trình duyệt tự mở `http://127.0.0.1:8787`. Không cần cài thêm gì ng
 | Ảnh | **Bạn**: Copy prompt → tool Storyboard Batch trong Flow ([cách dựng](../docs/flow-batch-tool-description.md)) → Start, chờ → trong cùng dự án Flow, panel extension `flow-extension/`: **Lấy từ Studio** → **Gom ảnh đã tạo**, ảnh tự về Studio theo đúng số dòng. Vẫn thiếu ảnh: bước Ảnh ghi số ảnh thiếu; tạo lại rồi gửi thêm, hoặc bấm **Ghép luôn, ảnh thiếu để màn đen**. | `images/1.webp…` |
 | Ghép video | `build_slideshow.py` của skill `img2vid` (transition dịu, giữ màu ảnh gốc), tự chạy khi đủ ảnh | `final.mp4` |
 
-Mỗi video là một thư mục trong `studio/jobs/` (không commit). Bước nào lỗi thì xem **Log**, sửa xong bấm **Chạy tiếp**. **Làm lại** chạy lại một bước và mọi bước sau nó. Khi làm lại prompt ảnh, ảnh cũ được chuyển sang `images-old-…`, không bị xoá.
+Mỗi video là một thư mục trong `studio/jobs/` (không commit). Bước nào lỗi thì xem **Log**, sửa xong bấm **Chạy tiếp**. **Làm lại** chạy lại một bước và mọi bước sau nó. Khi làm lại prompt ảnh, ảnh cũ được chuyển sang `images-old-…`, không bị xoá. **Xoá** đưa cả thư mục video vào Thùng rác của máy (khôi phục được từ đó); bước nào đang chạy thì chờ xong mới xoá được.
 
 ## Cài đặt
 

@@ -153,6 +153,8 @@ class Handler(BaseHTTPRequestHandler):
                 job.start()
             elif action == "redo" and len(parts) == 5:
                 job.redo(parts[4])
+            elif action == "trash":
+                JOBS.trash(job)
             elif action == "open":
                 subprocess.run(["open", str(job.dir)], check=False)
             elif action == "images" and len(parts) == 5 and IMAGE_NAME.match(parts[4]):
